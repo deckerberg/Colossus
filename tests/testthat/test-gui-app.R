@@ -226,3 +226,92 @@ test_that("rows added in any order are arranged", {
     expect_identical(vapply(state$spec$rows, function(r) r$subterm, ""), c("loglinear", "loglinear", "linear"))
   })
 })
+
+pyears_ready <- function(session) {
+  session$setInputs(`data-example` = 1)
+  session$elapse(600)
+}
+
+test_that("the example data gives a table straight away", {
+  shiny::testServer(g$gui_server, {
+    pyears_ready(session)
+    html <- output$`pyears-grid`$html
+    expect_match(html, "dose_band", fixed = TRUE)
+    expect_match(html, "Total", fixed = TRUE)
+    expect_match(output$`pyears-account`$html, "All 462 cases", fixed = TRUE)
+  })
+})
+
+test_that("a table goes to a finished Poisson fit", {
+  for (button in c("pyears-grouped", "pyears-bands")) {
+    shiny::testServer(g$gui_server, {
+      pyears_ready(session)
+      session$setInputs(`pyears-mode` = "whole")
+      do.call(session$setInputs, stats::setNames(list(1), button))
+      expect_length(state$datasets, 2)
+      expect_identical(state$spec$family, "poisson")
+      expect_identical(state$spec$cols$strata, "age_band")
+      expect_identical(state$spec$cols$event, if (button == "pyears-grouped") "cases" else "case")
+      session$setInputs(`model-template` = "linear_err", `model-dose` = "dose", `model-build` = 1)
+      expect_true(can_fit())
+      session$setInputs(`model-fit` = 1)
+      finish(session, state)
+      expect_length(state$fits, 1)
+      script <- g$fit_script(state$fits[[1]], state$datasets)
+      expect_match(paste(script, collapse = "\n"), if (button == "pyears-grouped") "age_band = band" else "df$age_band <- cut", fixed = TRUE)
+    })
+  }
+})
+
+test_that("bad cut points keep the last good table and block its use", {
+  shiny::testServer(g$gui_server, {
+    pyears_ready(session)
+    session$setInputs(`pyears-cuts0` = "40, 60")
+    session$elapse(600)
+    good <- output$`pyears-grid`$html
+    expect_match(good, "40-60", fixed = TRUE)
+    session$setInputs(`pyears-cuts0` = "60, 40")
+    session$elapse(600)
+    expect_match(output$`pyears-grid`$html, "40-60", fixed = TRUE)
+    expect_match(output$`pyears-note0`$html, "increasing", fixed = TRUE)
+    session$setInputs(`pyears-grouped` = 1)
+    expect_length(state$datasets, 1)
+  })
+})
+
+test_that("splits are added and removed, and long records are split by default", {
+  shiny::testServer(g$gui_server, {
+    pyears_ready(session)
+    expect_match(output$`pyears-mode_ui`$html, 'value="split" checked', fixed = TRUE)
+    session$setInputs(`pyears-add` = "sex")
+    expect_match(output$`pyears-levels`$html, "sex", fixed = TRUE)
+    session$setInputs(`pyears-remove` = "2")
+    expect_null(output$`pyears-levels`)
+    expect_match(output$`pyears-account`$html, "All 462 cases", fixed = TRUE)
+  })
+})
+
+test_that("a dataset without the chosen columns starts the table again", {
+  shiny::testServer(g$gui_server, {
+    pyears_ready(session)
+    state$datasets$other <- data.table::data.table(a = 1:3, b = c("x", "y", "z"))
+    state$active <- "other"
+    session$flushReact()
+    expect_match(output$`pyears-problems`$html, "Choose the event column", fixed = TRUE)
+    expect_null(output$`pyears-grid`)
+  })
+})
+
+test_that("a session with a grouped table opens on it", {
+  dir <- withr::local_tempdir()
+  d <- g$read_dataset(g$example_file())
+  data.table::fwrite(d, file.path(dir, "a.csv"))
+  py <- g$finish_pyears(g$new_pyears("case", "entry_age", "exit_age", time_cuts = c(40, 60), splits = list(g$value_split("sex"))), d)
+  sources <- list(a.csv = file.path(dir, "a.csv"), t = list(from = file.path(dir, "a.csv"), pyears = py, result = "grouped"))
+  g$save_session(file.path(dir, "s.json"), list(g$new_spec("poisson")), sources, "t")
+  shiny::testServer(g$gui_server, {
+    session$setInputs(session_file = list(datapath = file.path(dir, "s.json")))
+    expect_identical(state$active, "t")
+    expect_equal(state$datasets$t, g$run_lines(g$pyears_lines(py, "grouped"), d, "grouped"))
+  })
+})

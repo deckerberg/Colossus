@@ -314,3 +314,12 @@ test_that("settings survive a session unchanged", {
   expect_equal(g$load_session(file)$sources, sources)
   expect_true(identical(g$load_session(file)$sources$grouped, sources$grouped))
 })
+
+test_that("hovering a cell shows its rate and mean dose", {
+  d <- annual()
+  py <- settings()
+  out <- g$person_years(py, d)
+  html <- as.character(g$pyears_grid(out$cells, g$grid_layout(out$names, py), out$cells, "cases", stats::setNames(out$names$mean, "dose")))
+  cell <- d$entry_age >= 40 & d$entry_age < 50 & d$dose >= 1
+  expect_match(html, paste0("40-50, 1\\+: ", sum(d$case[cell]), " cases?, [0-9,]+ person-years, [0-9.]+ per [0-9,]+ person-years, mean dose ", signif(mean(d$dose[cell]), 3)))
+})

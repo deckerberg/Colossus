@@ -57,3 +57,32 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.25rem 0; }
 .facts { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; }
 .fact span { display: block; font-size: 0.85rem; color: #56646c; }
 .fact strong { font-variant-numeric: tabular-nums; }
+
+.split-card { border: 1px solid #d5dde1; border-radius: 4px; padding: 0.6rem 0.75rem; margin-bottom: 0.6rem; }
+.split-head { display: flex; justify-content: space-between; align-items: baseline; overflow-wrap: anywhere; }
+.split-card .btn-link { padding: 0; }
+.split-card .form-group { margin-bottom: 0.35rem; }
+.level-row { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.level-row .form-group { margin: 0; }
+.pyears-grid { border-collapse: separate; border-spacing: 3px; font-variant-numeric: tabular-nums; }
+.pyears-grid th { font-weight: 600; font-size: 0.9rem; padding: 0.3rem 0.6rem; white-space: nowrap; }
+.pyears-grid thead th { text-align: center; }
+.pyears-grid thead tr:last-child th:first-child { text-align: left; }
+.pyears-grid .across { color: #56646c; font-weight: 400; }
+.pyears-grid tbody th, .pyears-grid tfoot th { text-align: left; }
+.cell { --heat: 0%; min-width: 6.2rem; padding: 0.45rem 0.7rem; text-align: center; border-radius: 4px; background: color-mix(in srgb, #1f7a9c var(--heat), #f6f8f9); }
+.cell strong { display: block; font-size: 1.1rem; line-height: 1.25; }
+.cell span { font-size: 0.8rem; color: #35434b; }
+.cell.few { background: none; box-shadow: inset 0 0 0 1px #cfd8dc; color: #56646c; }
+.cell.few strong { font-weight: 400; }
+.cell.none { background: none; color: #9aa6ac; }
+.cell.total { background: none; box-shadow: none; }
+.is-old { opacity: 0.45; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.5rem; margin-top: 0.75rem; font-size: 0.85rem; color: #56646c; }
+.legend-item { display: inline-flex; align-items: center; gap: 0.4rem; }
+.ramp { width: 4rem; height: 0.8rem; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, #1f7a9c 8%, #f6f8f9), color-mix(in srgb, #1f7a9c 60%, #f6f8f9)); }
+.swatch { width: 0.9rem; height: 0.8rem; border-radius: 3px; }
+.swatch.few { box-shadow: inset 0 0 0 1px #aab6bc; }
+.account { margin: 0; }
+.use-row { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; }
+.use-row p { margin: 0.3rem 0 0; }

@@ -7,6 +7,7 @@ gui_ui <- function() {
       shiny::tags$script(src = "app.js")
     ),
     bslib::nav_panel("Data", value = "data", data_ui("data")),
+    bslib::nav_panel("Person-years", value = "pyears", pyears_ui("pyears")),
     bslib::nav_panel("Model", value = "model", model_ui("model")),
     bslib::nav_panel("Results", value = "results", results_ui("results")),
     bslib::nav_spacer(),
@@ -39,6 +40,7 @@ gui_server <- function(input, output, session) {
   can_fit <- shiny::reactive(!is.null(state$active) && !any(problems()$level %in% c("block", "ask")))
 
   data_server("data", state)
+  pyears_server("pyears", state, data)
   model_server("model", state, data, problems, can_fit)
   results_server("results", state)
   code_server("code", state, shiny::reactive(input$page), data, problems)
