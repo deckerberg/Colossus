@@ -343,3 +343,20 @@ test_that("cut points can be changed after using the table, and earlier fits kee
     expect_match(output$`pyears-splits`$html, ">40, 60<", fixed = TRUE)
   })
 })
+
+test_that("a large file waits for the button, and an outdated table can't be used", {
+  g <- gui_env()
+  assign("LIVE_ROWS", 10, g)
+  shiny::testServer(g$gui_server, {
+    pyears_ready(session)
+    expect_null(output$`pyears-grid`)
+    session$setInputs(`pyears-update` = 1)
+    expect_match(output$`pyears-grid`$html, "Total", fixed = TRUE)
+    session$setInputs(`pyears-add` = "sex")
+    expect_match(output$`pyears-grid`$html, "is-old", fixed = TRUE)
+    session$setInputs(`pyears-grouped` = 1)
+    expect_length(state$datasets, 1)
+    session$setInputs(`pyears-update` = 2, `pyears-grouped` = 2)
+    expect_length(state$datasets, 2)
+  })
+})

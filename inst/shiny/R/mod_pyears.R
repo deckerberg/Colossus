@@ -314,6 +314,7 @@ pyears_server <- function(id, state) {
     })
     shiny::observeEvent(input$update, if (ready()) build())
     fresh <- shiny::reactive(!is.null(shown()) && identical(shown()[c("py", "dataset")], current()))
+    usable <- shiny::reactive(ready() && fresh())
 
     output$problems <- shiny::renderUI({
       found <- problems()
@@ -370,17 +371,17 @@ pyears_server <- function(id, state) {
       shiny::div(
         class = "use-row",
         shiny::div(
-          off(shiny::actionButton(ns("grouped"), "Use this table in a model", class = "btn-primary"), !ready()),
+          off(shiny::actionButton(ns("grouped"), "Use this table in a model", class = "btn-primary"), !usable()),
           shiny::p(class = "text-muted small", paste(format(nrow(shown()$cells), big.mark = ","), "rows, one for each group"))
         ),
         shiny::div(
-          off(shiny::actionButton(ns("bands"), "Add groups to my records", class = "btn-outline-primary"), !ready() || split),
+          off(shiny::actionButton(ns("bands"), "Add groups to my records", class = "btn-outline-primary"), !usable() || split),
           shiny::p(class = "text-muted small", if (split) "Only when records stay whole" else paste("Keeps all", format(nrow(data()), big.mark = ","), "rows"))
         )
       )
     })
     send <- function(result) {
-      if (!ready()) return()
+      if (!usable()) return()
       settings <- finish_pyears(py(), data())
       settings$basis <- NULL
       source <- list(from = state$sources[[base()]], pyears = settings, result = result)
@@ -480,8 +481,8 @@ pyears_grid <- function(cells, layout, all_cells, view = "cases", means = NULL) 
     )),
     shiny::div(
       class = "legend",
-      shiny::span(if (view == "rate") paste0("Large: rate ", unit_text, ". Small: cases.") else "Large: cases. Small: person-years."),
-      shiny::span(class = "legend-item", shiny::span(class = "ramp"), paste0("Higher rate, up to ", short_rate(top))),
+      shiny::span(if (view == "rate") "Large: rate. Small: cases." else "Large: cases. Small: person-years."),
+      shiny::span(class = "legend-item", shiny::span(class = "ramp"), if (is.na(top)) paste("Higher rate", unit_text) else paste0("Higher rate, up to ", short_rate(top), " ", unit_text)),
       if (any(cases < FEW_CASES & years > 0)) shiny::span(class = "legend-item", shiny::span(class = "swatch few"), paste("Fewer than", FEW_CASES, "cases"))
     )
   )
