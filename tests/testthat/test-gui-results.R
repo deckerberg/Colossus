@@ -52,7 +52,7 @@ test_that("nested fits compare as in Colossus, and unlike fits are refused", {
   expect_match(g$compare_fits(small, large), "more free parameters")
   expect_match(g$compare_fits(large, run(cox_spec(g, "linear_err", "dose", "sex"), d[1:2000])), "same rows")
   expect_match(g$compare_fits(run(pois_spec(g, "lq_err", "dose", "sex")), small), "same rows")
-  small$result$Converged <- FALSE
+  small$result[c("Converged", "First_Der")] <- list(FALSE, small$result$First_Der + 1)
   expect_match(g$compare_fits(large, small), "converge")
 })
 
@@ -113,4 +113,19 @@ test_that("comparisons that make no sense are refused", {
   expect_match(g$compare_fits(worse, small), "fits worse")
   large$spec$control$ties <- "efron"
   expect_match(g$compare_fits(large, small), "tied event times")
+})
+
+test_that("a fit at its best estimates counts as converged even if Colossus says no", {
+  fit <- function(score, se = 0.1, constraints = list()) {
+    list(
+      result = list(Converged = FALSE, First_Der = c(1e-5, score), Standard_Error = c(0.2, se), model = list(keep_constant = 0:0)),
+      params = data.frame(fixed = c(FALSE, FALSE), tform = c("loglin", "lin")), spec = list(constraints = constraints)
+    )
+  }
+  expect_true(g$has_converged(fit(0.005)))
+  expect_false(g$has_converged(fit(0.02)))
+  expect_false(g$has_converged(fit(0.005, NA)))
+  expect_false(g$has_converged(fit(0.005, 0)))
+  expect_false(g$has_converged(fit(NaN)))
+  expect_false(g$has_converged(fit(0.005, constraints = list(1))))
 })

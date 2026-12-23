@@ -27,7 +27,13 @@ estimate_table <- function(fit) {
 # score * se is how many standard errors away the best estimate still seems to be.
 has_converged <- function(fit) {
   res <- fit$result
-  if (!isTRUE(res$Converged)) return(FALSE)
+  if (!isTRUE(res$Converged)) {
+    # With millions of rows the fixed score limit can be out of reach
+    if (length(fit$spec$constraints)) return(FALSE)
+    free <- !fit$params$fixed
+    se <- res$Standard_Error[free]
+    return(isTRUE(all(se > 0 & abs(res$First_Der[free] * se) < 0.001)))
+  }
   held <- res$model$keep_constant
   if (length(held) == nrow(fit$params) && any(held != as.integer(fit$params$fixed))) return(FALSE)
   if (length(fit$spec$constraints)) return(TRUE)

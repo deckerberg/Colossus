@@ -40,7 +40,7 @@ gui_server <- function(input, output, session) {
   can_fit <- shiny::reactive(!is.null(state$active) && !any(problems()$level %in% c("block", "ask")))
 
   data_server("data", state)
-  pyears_server("pyears", state, data)
+  pyears_server("pyears", state)
   model_server("model", state, data, problems, can_fit)
   results_server("results", state)
   code_server("code", state, shiny::reactive(input$page), data, problems)

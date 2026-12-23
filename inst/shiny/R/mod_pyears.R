@@ -14,12 +14,10 @@ pyears_page <- function(ns) {
       shiny::uiOutput(ns("mode_ui"))
     ),
     shiny::div(class = "model-head", shiny::h1("Person-years table"), shiny::uiOutput(ns("view_ui"))),
-    shiny::uiOutput(ns("problems")),
-    shiny::uiOutput(ns("refresh")),
-    shiny::uiOutput(ns("levels")),
-    shiny::uiOutput(ns("grid")),
-    shiny::uiOutput(ns("account")),
-    shiny::uiOutput(ns("use"))
+    shiny::div(
+      class = "stack", shiny::uiOutput(ns("problems")), shiny::uiOutput(ns("refresh")), shiny::uiOutput(ns("account")),
+      shiny::uiOutput(ns("use")), shiny::uiOutput(ns("levels")), shiny::uiOutput(ns("grid"))
+    )
   )
 }
 
@@ -54,7 +52,7 @@ suggest_ages <- function(py, data) {
 }
 cuts_text <- function(cuts) paste(vapply(cuts, function(x) format(x, digits = 15, trim = TRUE, scientific = FALSE), ""), collapse = ", ")
 
-pyears_server <- function(id, state, data) {
+pyears_server <- function(id, state) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     py <- shiny::reactiveVal(new_pyears())
@@ -62,6 +60,18 @@ pyears_server <- function(id, state, data) {
     bad <- shiny::reactiveVal(character())
     redraw <- shiny::reactiveVal(0)
     shown <- shiny::reactiveVal(NULL)
+
+    # The table is always made from the original file, also when a dataset made here is in use
+    made <- shiny::reactive(if (length(state$active)) Filter(is_made, state$sources[state$active])[1][[1]])
+    base <- shiny::reactive({
+      from <- made()$from
+      here <- if (!is.null(from)) names(state$sources)[vapply(state$sources, identical, NA, from)]
+      if (length(here)) here[1] else state$active
+    })
+    data <- shiny::reactive({
+      shiny::req(base())
+      state$datasets[[base()]]
+    })
 
     # Replace the settings and draw the controls again
     reset <- function(new) {
@@ -72,6 +82,11 @@ pyears_server <- function(id, state, data) {
     }
     shiny::observeEvent(state$active, {
       now <- py()
+      if (!identical(base(), state$active)) {
+        used <- plain_pyears(made()$pyears)
+        if (!identical(used, plain_pyears(now))) reset(used)
+        return()
+      }
       if (length(now$event) && all(pyears_columns(now) %in% names(data()))) return()
       shown(NULL)
       reset(guess_pyears(state$spec, data()))
@@ -140,7 +155,7 @@ pyears_server <- function(id, state, data) {
         shiny::div(class = "split-head", shiny::strong(title), if (remove) link("remove", "Remove")),
         if (!is.null(text)) {
           shiny::tagList(
-            shiny::textInput(ns(paste0("cuts", slot)), "Cut points", text, placeholder = "such as 40, 50, 60"),
+            shiny::textAreaInput(ns(paste0("cuts", slot)), "Cut points", text, placeholder = "such as 40, 50, 60", rows = if (nchar(text) > 28) 2 else 1, resize = "vertical"),
             shiny::uiOutput(ns(paste0("note", slot))),
             link("suggest", "Suggest")
           )
@@ -278,12 +293,12 @@ pyears_server <- function(id, state, data) {
 
     # The table
     problems <- shiny::reactive({
-      shiny::req(state$active)
+      shiny::req(base())
       check_pyears(py(), data())
     })
     ready <- shiny::reactive(length(bad()) == 0 && !any(problems()$level == "block"))
     live <- shiny::reactive(nrow(data()) <= LIVE_ROWS)
-    current <- shiny::reactive(list(py = py(), dataset = state$active))
+    current <- shiny::reactive(list(py = py(), dataset = base()))
     build <- function() {
       now <- current()
       out <- tryCatch(person_years(now$py, data()), error = function(e) {
@@ -327,7 +342,7 @@ pyears_server <- function(id, state, data) {
       if (length(extra) == 0) return()
       shiny::div(class = "level-row", lapply(seq_along(extra), function(i) {
         values <- as.character(sort(unique(shown()$cells[[extra[i]]])))
-        shiny::selectInput(ns(paste0("level", i)), extra[i], stats::setNames(c("", values), c("All", values)), selectize = FALSE, width = "180px")
+        shiny::selectInput(ns(paste0("level", i)), layout()$label[[extra[i]]], stats::setNames(c("", values), c("All", values)), selectize = FALSE, width = "180px")
       }))
     })
     output$grid <- shiny::renderUI({
@@ -368,14 +383,14 @@ pyears_server <- function(id, state, data) {
       if (!ready()) return()
       settings <- finish_pyears(py(), data())
       settings$basis <- NULL
-      source <- list(from = state$sources[[state$active]], pyears = settings, result = result)
+      source <- list(from = state$sources[[base()]], pyears = settings, result = result)
       made <- tryCatch(run_lines(pyears_lines(settings, result), data(), result), error = function(e) {
         shiny::showNotification(paste("The data could not be made.", conditionMessage(e)), type = "error", duration = 10)
         NULL
       })
       if (is.null(made)) return()
       names <- pyears_names(settings, result)
-      add_dataset(state, made, paste0(state$active, if (result == "bands") " with groups" else " grouped"), source)
+      add_dataset(state, made, paste0(base(), if (result == "bands") " with groups" else " grouped"), source)
       spec <- state$spec
       spec$family <- "poisson"
       spec$cols <- list(entry = NULL, exit = NULL, event = names$event, pyr = names$pyr, strata = if (length(names$time)) names$time else character())
@@ -390,7 +405,8 @@ pyears_server <- function(id, state, data) {
 # Time runs down and the first split across. Without a time split the first two splits are used.
 grid_layout <- function(names, py) {
   dims <- c(names$time, names$split)
-  list(row = if (length(dims) > 1) dims[1], col = if (length(dims) > 1) dims[2] else dims[1], extra = dims[-(1:2)])
+  label <- stats::setNames(c(if (length(names$time)) time_word(py), vapply(py$splits, function(s) s$col, "")), dims)
+  list(row = if (length(dims) > 1) dims[1], col = if (length(dims) > 1) dims[2] else dims[1], extra = dims[-(1:2)], label = label)
 }
 
 rate_unit <- function(rate) {
@@ -450,8 +466,8 @@ pyears_grid <- function(cells, layout, all_cells, view = "cases", means = NULL) 
     shiny::div(class = "table-wrap", shiny::tags$table(
       class = "pyears-grid",
       shiny::tags$thead(
-        shiny::tags$tr(shiny::tags$th(), shiny::tags$th(class = "across", colspan = length(cols), layout$col), if (length(cols) > 1) shiny::tags$th()),
-        shiny::tags$tr(shiny::tags$th(layout$row), lapply(cols, shiny::tags$th, scope = "col"), if (length(cols) > 1) shiny::tags$th(scope = "col", "Total"))
+        shiny::tags$tr(shiny::tags$th(), shiny::tags$th(class = "across", colspan = length(cols), layout$label[[layout$col]]), if (length(cols) > 1) shiny::tags$th()),
+        shiny::tags$tr(shiny::tags$th(if (!is.null(layout$row)) layout$label[[layout$row]]), lapply(cols, shiny::tags$th, scope = "col"), if (length(cols) > 1) shiny::tags$th(scope = "col", "Total"))
       ),
       shiny::tags$tbody(body),
       if (length(rows) > 1) {
@@ -475,10 +491,10 @@ account_text <- function(out) {
   number <- function(x) formatC(round(x), format = "d", big.mark = ",")
   left <- out$left_out
   if (left$rows == 0 && left$cases == 0) {
-    return(paste0("All ", number(out$totals$cases), " cases and ", number(out$totals$person_years), " person-years are in the table."))
+    return(paste0("All ", number(out$totals$cases), " cases and ", number(out$totals$person_years), " person-years in ", out$dataset, " are in the table."))
   }
   paste0(
     "Left out: ", number(left$cases), " of ", number(out$totals$cases), " cases and ", number(max(0, left$person_years)), " of ",
-    number(out$totals$person_years), " person-years", if (length(left$why)) paste0(" (", paste(left$why, collapse = "; "), ")"), "."
+    number(out$totals$person_years), " person-years in ", out$dataset, if (length(left$why)) paste0(" (", paste(left$why, collapse = "; "), ")"), "."
   )
 }

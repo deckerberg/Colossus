@@ -236,7 +236,7 @@ test_that("the example data gives a table straight away", {
   shiny::testServer(g$gui_server, {
     pyears_ready(session)
     html <- output$`pyears-grid`$html
-    expect_match(html, "dose_band", fixed = TRUE)
+    expect_match(html, ">dose</th>", fixed = TRUE)
     expect_match(html, "Total", fixed = TRUE)
     expect_match(output$`pyears-account`$html, "All 462 cases", fixed = TRUE)
   })
@@ -313,5 +313,33 @@ test_that("a session with a grouped table opens on it", {
     session$setInputs(session_file = list(datapath = file.path(dir, "s.json")))
     expect_identical(state$active, "t")
     expect_equal(state$datasets$t, g$run_lines(g$pyears_lines(py, "grouped"), d, "grouped"))
+  })
+})
+
+test_that("cut points can be changed after using the table, and earlier fits keep their data", {
+  shiny::testServer(g$gui_server, {
+    pyears_ready(session)
+    first <- state$active
+    session$setInputs(`pyears-cuts0` = "40, 60")
+    session$elapse(600)
+    session$setInputs(`pyears-grouped` = 1)
+    made <- state$active
+    session$setInputs(`model-template` = "linear_err", `model-dose` = "dose", `model-build` = 1, `model-fit` = 1)
+    finish(session, state)
+    before <- state$datasets[[made]]
+    script <- g$fit_script(state$fits[[1]], state$datasets)
+    expect_match(output$`pyears-splits`$html, "40, 60", fixed = TRUE)
+    expect_match(output$`pyears-account`$html, "All 462 cases", fixed = TRUE)
+    session$setInputs(`pyears-cuts0` = "40, 50, 60")
+    session$elapse(600)
+    session$setInputs(`pyears-grouped` = 2)
+    expect_length(state$datasets, 3)
+    expect_identical(state$sources[[state$active]]$from, state$sources[[first]])
+    expect_identical(levels(state$datasets[[state$active]]$age_band), c("<40", "40-50", "50-60", "60+"))
+    expect_identical(state$datasets[[made]], before)
+    expect_identical(g$fit_script(state$fits[[1]], state$datasets), script)
+    state$active <- made
+    session$flushReact()
+    expect_match(output$`pyears-splits`$html, ">40, 60<", fixed = TRUE)
   })
 })

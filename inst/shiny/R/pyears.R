@@ -248,6 +248,12 @@ run_lines <- function(lines, data, result) {
   eval(parse(text = lines), env)
   env$df[]
 }
+# Settings as chosen, without what finish_pyears() adds
+plain_pyears <- function(py) {
+  splits <- lapply(py$splits, function(s) s[c("col", "values", "cuts", "zero")])
+  new_pyears(py$event, py$entry, py$exit, py$pyr, py$mode, py$time$cuts, splits)
+}
+
 # A dataset's source is a file path, or settings applied to another source. `loaded` finds tables already open.
 is_made <- function(source) is.list(source)
 open_source <- function(source, loaded = function(source) NULL) {
