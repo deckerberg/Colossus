@@ -71,7 +71,7 @@ test_that("a session restores models exactly and holds no data", {
   g$save_session(file, list(spec, pois_spec(g, "lq_err", "dose")), c(main = "/data/cohort.csv"))
   back <- g$load_session(file)
   expect_equal(back$specs[[1]], spec)
-  expect_identical(back$sources, c(main = "/data/cohort.csv"))
+  expect_identical(back$sources, list(main = "/data/cohort.csv"))
   expect_false(any(grepl("987654", readLines(file))))
 })
 

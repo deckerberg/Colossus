@@ -83,7 +83,7 @@ load_session <- function(path) {
     {
       raw <- jsonlite::fromJSON(paste(readLines(path, warn = FALSE), collapse = "\n"), simplifyVector = FALSE)
       stopifnot(identical(as.numeric(raw$colossus_session), 1))
-      list(specs = lapply(raw$specs, restore_spec), sources = vapply(raw$sources, text1, ""), active = if (!is.null(raw$active)) text1(raw$active))
+      list(specs = lapply(raw$specs, restore_spec), sources = lapply(raw$sources, restore_source), active = if (!is.null(raw$active)) text1(raw$active))
     },
     error = bad
   )
@@ -99,6 +99,22 @@ numbers <- function(x) {
   x <- unlist(x)
   stopifnot(is.numeric(x))
   as.numeric(x)
+}
+
+restore_source <- function(raw) {
+  if (is.character(raw)) return(text1(raw))
+  flag <- function(x) isTRUE(x)
+  named <- function(x) if (!is.null(x)) text1(x)
+  py <- raw$pyears
+  splits <- lapply(py$splits, function(s) {
+    list(col = text1(s$col), values = flag(s$values), cuts = numbers(s$cuts), zero = flag(s$zero), text = flag(s$text))
+  })
+  stopifnot(text1(raw$result) %in% c("bands", "grouped"), text1(py$mode) %in% c("whole", "split"))
+  out <- new_pyears(named(py$event), named(py$entry), named(py$exit), named(py$pyr), py$mode, numbers(py$time$cuts), splits)
+  out$pyr_ready <- flag(py$pyr_ready)
+  out$existing <- vapply(py$existing, text1, "")
+  if (length(out$existing) == 0) out$existing <- character()
+  list(from = restore_source(raw$from), pyears = out, result = raw$result)
 }
 
 # Session text ends up in R code, so every field is checked on the way in

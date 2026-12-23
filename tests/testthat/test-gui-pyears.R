@@ -205,3 +205,112 @@ test_that("an existing person-years column is reused only when it is right", {
   d$person_years <- 2
   expect_true("person_years_1" %in% names(g$banded_data(settings(), d)))
 })
+
+grouped_source <- function(file, py, data, result = "grouped") list(from = file, pyears = g$finish_pyears(py, data), result = result)
+
+test_that("scripts rebuild the grouped table and banded records from the file", {
+  skip_on_cran()
+  d <- annual(3000)
+  data.table::setnames(d, "dose", "Cum Dose (Gy)")
+  d$job <- c("miner, coal", "", "`odd\"")[1 + d$id %% 3]
+  file <- withr::local_tempfile(fileext = ".csv")
+  data.table::fwrite(d, file)
+  d <- g$read_dataset(file)
+  for (result in c("grouped", "bands")) for (mode in c("whole", "split")) {
+    if (result == "bands" && mode == "split") next
+    py <- g$new_pyears("case", "entry_age", "exit_age", mode = mode, time_cuts = c(30, 40, 50), splits = list(
+      g$suggest_split("Cum Dose (Gy)", d, "case"), g$value_split("sex"), g$value_split("job")
+    ))
+    made <- g$run_pyears(py, d, result)
+    spec <- g$new_spec("poisson")
+    names <- g$pyears_names(g$finish_pyears(py, d), result)
+    spec$cols$pyr <- names$pyr
+    spec$cols$event <- names$event
+    spec$cols$strata <- names$time
+    spec$missing <- "drop"
+    spec$rows <- list(g$new_row(0, "loglinear", "sex"), g$new_row(1, "linear", "Cum Dose (Gy)"))
+    expect_identical(sum(g$check_spec(spec, made)$level == "block"), 0L)
+    fit <- run_job(g$start_fit(spec, made))
+    expect_null(fit$error)
+    script <- withr::local_tempfile(fileext = ".R")
+    writeLines(c(g$build_script(spec, made, grouped_source(file, py, d, result)), 'cat("ESTIMATES", format(fit$beta_0, digits = 10), "\n")'), script)
+    out <- callr::rscript(script, show = FALSE, libpath = .libPaths())$stdout
+    line <- grep("^ESTIMATES", strsplit(out, "\n")[[1]], value = TRUE)
+    expect_equal(as.numeric(strsplit(line, " +")[[1]][-1]), fit$result$beta_0, tolerance = 1e-6, info = paste(result, mode))
+  }
+})
+
+test_that("a grouped fit is close to the ungrouped one", {
+  skip_on_cran()
+  d <- annual(6000)
+  py <- settings(ages = seq(25, 70, 5), dose = c(0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1, 1.5, 2))
+  slope <- function(data, names) {
+    spec <- g$new_spec("poisson")
+    spec$cols <- list(entry = NULL, exit = NULL, event = names$event, pyr = names$pyr, strata = names$time)
+    spec$rows <- list(g$new_row(0, "loglinear", "sex"), g$new_row(1, "linear", "dose"))
+    fit <- run_job(g$start_fit(spec, data))
+    c(fit$result$beta_0[2], fit$result$Standard_Error[2])
+  }
+  done <- g$finish_pyears(py, d)
+  a <- slope(g$banded_data(py, d), g$pyears_names(done, "bands"))
+  b <- slope(g$grouped_data(py, d), g$pyears_names(done, "grouped"))
+  expect_lt(abs(a[1] - b[1]), 0.15 * a[2])
+})
+
+test_that("sessions keep the table settings and refuse altered ones", {
+  d <- annual()
+  file <- withr::local_tempfile(fileext = ".json")
+  source <- grouped_source("/data/a.csv", settings("split", zero = TRUE), d)
+  spec <- pois_spec(g, "linear_err", "dose")
+  g$save_session(file, list(spec), list(a.csv = "/data/a.csv", grouped = source))
+  back <- g$load_session(file)$sources
+  expect_identical(back$a.csv, "/data/a.csv")
+  expect_identical(g$script_load(back$grouped), g$script_load(source))
+  for (bad in list(
+    function(x) modifyList(x, list(result = "quit()")),
+    function(x) modifyList(x, list(pyears = list(mode = "quit()"))),
+    function(x) {
+      x$pyears$splits[[1]]$cuts <- list("quit()")
+      x
+    }
+  )) {
+    g$save_session(file, list(spec), list(grouped = bad(source)))
+    expect_error(g$load_session(file), "not a Colossus session")
+  }
+})
+
+test_that("a dataset can be rebuilt from its source", {
+  d <- annual()
+  file <- withr::local_tempfile(fileext = ".csv")
+  data.table::fwrite(d, file)
+  d <- g$read_dataset(file)
+  source <- grouped_source(file, settings(), d)
+  expect_equal(g$open_source(source), g$grouped_data(settings(), d))
+  twice <- list(from = source, pyears = g$finish_pyears(g$new_pyears("cases", pyr = "person_years", splits = list(g$value_split("sex"))), g$open_source(source)), result = "grouped")
+  expect_identical(nrow(g$open_source(twice)), 2L)
+})
+
+test_that("saved settings still count everything when the file has grown", {
+  d <- annual()
+  for (mode in c("whole", "split")) {
+    lines <- g$pyears_lines(g$finish_pyears(settings(mode, zero = TRUE), d), "grouped")
+    more <- rbind(d, data.table::data.table(id = 0, entry_age = -3, exit_age = 130, sex = 1, dose = 1e-5, case = 1))
+    env <- new.env(parent = globalenv())
+    env$data.table <- data.table::data.table
+    env$Event_Time_Gen <- Colossus::Event_Time_Gen
+    env$df <- more
+    eval(parse(text = lines), env)
+    expect_equal(sum(env$df$person_years), sum(more$exit_age - more$entry_age))
+    expect_equal(sum(env$df$cases), sum(more$case))
+    expect_true(all(env$df$dose[env$df$dose_band == "0"] == 0))
+  }
+})
+
+test_that("settings survive a session unchanged", {
+  d <- annual()
+  file <- withr::local_tempfile(fileext = ".json")
+  sources <- list(a.csv = "/data/a.csv", grouped = grouped_source("/data/a.csv", settings(zero = TRUE), d))
+  g$save_session(file, list(pois_spec(g, "linear_err", "dose")), sources)
+  expect_equal(g$load_session(file)$sources, sources)
+  expect_true(identical(g$load_session(file)$sources$grouped, sources$grouped))
+})

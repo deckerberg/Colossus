@@ -233,6 +233,7 @@ script_bound <- function(i) {
 example_file <- function() system.file("shiny", "example", "cohort.csv", package = "Colossus")
 
 script_load <- function(source) {
+  if (is_made(source)) return(c(script_load(source$from), "", pyears_lines(source$pyears, source$result)))
   type <- tolower(tools::file_ext(source))
   path <- r_value(source)
   if (identical(source, example_file())) {

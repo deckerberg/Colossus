@@ -113,17 +113,9 @@ finish_pyears <- function(py, data) {
   py$splits <- lapply(py$splits, function(s) {
     x <- data[[s$col]]
     s$text <- is.character(x) || is.factor(x)
-    if (!s$values && isTRUE(s$zero)) {
-      small <- min(x[which(x > 0)], s$cuts[s$cuts > 0])
-      s$zero_end <- signif(small / 2, 2)
-    }
     s
   })
-  if (py$mode == "split" && has_time(py)) {
-    py$range <- c(min(0, floor(min(data[[py$entry]], na.rm = TRUE)), py$time$cuts[1] - 1), max(ceiling(max(data[[py$exit]], na.rm = TRUE)), max(py$time$cuts)) + 1)
-  } else {
-    py$mode <- "whole"
-  }
+  if (!has_time(py)) py$mode <- "whole"
   if (length(py$pyr) == 0) py$pyr_ready <- isTRUE(all.equal(data[["person_years"]], data[[py$exit]] - data[[py$entry]]))
   py$existing <- intersect(names(data), c("person_years", "person_years_1", paste0(c("age", "time", pyears_columns(py)), "_band")))
   py
@@ -132,17 +124,20 @@ finish_pyears <- function(py, data) {
 quote_name <- function(x) paste(deparse(as.name(x), backtick = TRUE), collapse = "")
 df_col <- function(x) if (make.names(x) == x) paste0("df$", x) else paste0("df[[", r_value(x), "]]")
 
-band_line <- function(target, col, cuts, zero_end = NULL) {
+band_line <- function(target, col, cuts, zero = FALSE) {
   show <- vapply(cuts, function(x) format(x, digits = 15, trim = TRUE, scientific = FALSE), "")
-  if (length(zero_end)) {
-    keep <- cuts > zero_end
-    cuts <- c(0, zero_end, cuts[keep])
-    show <- show[keep]
+  points <- vapply(cuts, r_value, "")
+  if (isTRUE(zero)) {
+    # A thin band that holds only 0
+    x <- df_col(col)
+    points <- points[cuts > 0]
+    show <- show[cuts > 0]
+    points <- c("0", paste0("min(", paste(c(paste0(x, "[", x, " > 0]"), points[1][length(points) > 0], "na.rm = TRUE"), collapse = ", "), ") / 2"), points)
     labels <- c("<0", "0", if (length(show)) c(paste0(">0-", show[1]), if (length(show) > 1) paste(show[-length(show)], show[-1], sep = "-"), paste0(show[length(show)], "+")) else ">0")
   } else {
     labels <- c(paste0("<", show[1]), if (length(show) > 1) paste(show[-length(show)], show[-1], sep = "-"), paste0(show[length(show)], "+"))
   }
-  breaks <- paste0("c(-Inf, ", paste(vapply(cuts, r_value, ""), collapse = ", "), ", Inf)")
+  breaks <- paste0("c(-Inf, ", paste(points, collapse = ", "), ", Inf)")
   paste0(df_col(target), " <- cut(", df_col(col), ", ", breaks, ", right = FALSE, labels = ", r_value(labels), ")")
 }
 
@@ -184,7 +179,7 @@ pyears_lines <- function(py, result) {
       blanks,
       if (length(py$pyr) == 0 && !isTRUE(py$pyr_ready)) paste0(df_col(out$pyr), " <- ", df_col(py$exit), " - ", df_col(py$entry)),
       if (has_time(py)) band_line(out$time, py$entry, py$time$cuts),
-      unlist(lapply(which(!values), function(i) band_line(out$split[i], cols[i], py$splits[[i]]$cuts, py$splits[[i]]$zero_end)))
+      unlist(lapply(which(!values), function(i) band_line(out$split[i], cols[i], py$splits[[i]]$cuts, py$splits[[i]]$zero)))
     ))
   }
 
@@ -199,26 +194,29 @@ pyears_lines <- function(py, result) {
     "df <- df[complete.cases(df) & years > 0]",
     unlist(lapply(seq_along(cols), function(i) {
       if (values[i]) return(paste0("df$", groups[i], " <- df$", number[i]))
-      band_line(groups[i], number[i], py$splits[[i]]$cuts, py$splits[[i]]$zero_end)
+      band_line(groups[i], number[i], py$splits[[i]]$cuts, py$splits[[i]]$zero)
     }))
   )
   sorted <- paste0("df <- df[order(", paste(vapply(c(out$time, out$split), quote_name, ""), collapse = ", "), ")]")
   pair <- function(new, old) if (length(new)) paste(vapply(new, quote_name, ""), "=", old)
   if (py$mode == "split") {
-    marks <- paste(vapply(c(py$range[1], py$time$cuts, py$range[2]), r_value, ""), collapse = "/")
+    cuts <- vapply(py$time$cuts, r_value, "")
+    low <- r_value(py$time$cuts[1] - 1)
+    high <- r_value(max(py$time$cuts))
     by <- if (length(cols)) paste0(", by = .(", paste(groups, collapse = ", "), ")")
     means <- paste0(c("when", number[!values]), " = \"weighted_mean AS mean_", c("when", number[!values]), "\"")
     band_text <- sub("^df\\$band <- cut\\(df\\$from", "cut(from", band_line("band", "from", py$time$cuts))
     lines <- c(
       lines,
+      paste0("ends <- c(min(floor(df$start), ", low, "), max(ceiling(df$stop), ", high, ") + 1)"),
       if (length(cols)) paste0("df[, cell := .GRP", by, "]") else "df$cell <- 1",
       paste0("cells <- unique(df[, .(", paste(c("cell", groups[seq_along(cols)]), collapse = ", "), ")])"),
       paste0(
-        "df <- Event_Time_Gen(df, pyr = list(entry = \"start\", exit = \"stop\"), time_scale = list(\"when AS band\" = \"", marks, "\"), ",
+        "df <- Event_Time_Gen(df, pyr = list(entry = \"start\", exit = \"stop\"), time_scale = list(\"when AS band\" = paste0(ends[1], \"/", paste(cuts, collapse = "/"), "/\", ends[2])), ",
         "categ = list(\"cell AS place\" = \"factor\"), summaries = list(", paste(means, collapse = ", "), "), events = list(\"event\"))$df"
       ),
       "df <- df[PYR > 0]",
-      paste0("from <- ", "c(", paste(vapply(c(py$range[1], py$time$cuts), r_value, ""), collapse = ", "), ")[as.integer(df$band)]"),
+      paste0("from <- c(ends[1], ", paste(cuts, collapse = ", "), ")[as.integer(df$band)]"),
       "cells <- cells[match(as.character(df$place), as.character(cells$cell))]",
       paste0("df <- data.table(", paste(c(
         pair(out$time, band_text), pair(out$split, paste0("cells$", groups[seq_along(cols)])[seq_along(cols)]),
@@ -241,14 +239,24 @@ pyears_lines <- function(py, result) {
   )
 }
 
-run_pyears <- function(py, data, result) {
+run_pyears <- function(py, data, result) run_lines(pyears_lines(finish_pyears(py, data), result), data, result)
+run_lines <- function(lines, data, result) {
   env <- new.env(parent = globalenv())
   env$data.table <- data.table::data.table
   env$Event_Time_Gen <- Colossus::Event_Time_Gen
   env$df <- if (result == "bands") data.table::copy(data) else data
-  eval(parse(text = pyears_lines(finish_pyears(py, data), result)), env)
+  eval(parse(text = lines), env)
   env$df[]
 }
+# A dataset's source is a file path, or settings applied to another source. `loaded` finds tables already open.
+is_made <- function(source) is.list(source)
+open_source <- function(source, loaded = function(source) NULL) {
+  ready <- loaded(source)
+  if (!is.null(ready)) return(ready)
+  if (!is_made(source)) return(read_dataset(source))
+  run_lines(pyears_lines(source$pyears, source$result), open_source(source$from, loaded), source$result)
+}
+
 banded_data <- function(py, data) run_pyears(py, data, "bands")
 grouped_data <- function(py, data) run_pyears(py, data, "grouped")
 

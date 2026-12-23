@@ -22,7 +22,7 @@ gui_ui <- function() {
 
 gui_server <- function(input, output, session) {
   state <- shiny::reactiveValues(
-    datasets = list(), sources = character(), active = NULL, spec = new_spec("cox"),
+    datasets = list(), sources = list(), active = NULL, spec = new_spec("cox"),
     fits = list(), job = NULL, note = NULL, shown = NULL, count = 0
   )
   given <- shiny::getShinyOption("colossus_gui_data")
@@ -95,14 +95,21 @@ gui_server <- function(input, output, session) {
       {
         saved <- load_session(input$session_file$datapath)
         opened <- character()
+        loaded <- function(source) {
+          at <- which(vapply(state$sources, identical, NA, source))
+          if (length(at)) state$datasets[[names(state$sources)[at[1]]]]
+        }
         for (name in names(saved$sources)) {
-          here <- names(state$sources)[state$sources == saved$sources[[name]]]
+          here <- names(state$sources)[vapply(state$sources, identical, NA, saved$sources[[name]])]
           if (length(here)) {
             opened[name] <- here[1]
-          } else if (!file.exists(saved$sources[[name]])) {
-            shiny::showNotification(paste(name, "has moved. Load it again from the Data page."), type = "warning", duration = NULL)
           } else {
-            opened[name] <- add_dataset(state, read_dataset(saved$sources[[name]]), name, saved$sources[[name]])
+            tryCatch(
+              opened[name] <- add_dataset(state, open_source(saved$sources[[name]], loaded), name, saved$sources[[name]]),
+              error = function(e) {
+                shiny::showNotification(paste0(name, " could not be opened. ", conditionMessage(e)), type = "warning", duration = NULL)
+              }
+            )
           }
         }
         if (!is.null(saved$active)) {
