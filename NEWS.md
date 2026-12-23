@@ -245,3 +245,6 @@
 
 * Stratified Cox models now filter out intervals starting/ending not at risk, reduces unused rows kept for regression.
 
+# Colossus 1.6.5
+
+* Added `colossus_gui()`, a Shiny GUI for building and fitting Cox and Poisson models.

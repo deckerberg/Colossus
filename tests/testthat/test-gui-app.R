@@ -1,0 +1,228 @@
+skip_on_cran()
+skip_if_not_installed("shiny")
+skip_if_not_installed("bslib")
+g <- gui_env()
+
+finish <- function(session, state) {
+  end <- Sys.time() + 60
+  while (!is.null(shiny::isolate(state$job)) && Sys.time() < end) {
+    Sys.sleep(0.1)
+    session$elapse(400)
+  }
+}
+example_err <- function(session) {
+  session$setInputs(`data-example` = 1)
+  session$setInputs(
+    `model-family` = "cox", `model-entry` = "entry_age", `model-exit` = "exit_age", `model-event` = "case", `model-strata` = NULL
+  )
+  session$setInputs(`model-template` = "linear_err", `model-dose` = "dose", `model-confounders` = "sex", `model-build` = 1)
+}
+
+test_that("example data to a linear ERR fit", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    expect_length(state$spec$rows, 2)
+    expect_identical(nrow(problems()), 0L)
+    session$setInputs(`model-fit` = 1)
+    finish(session, state)
+    expect_length(state$fits, 1)
+    expect_true(state$fits[[1]]$result$Converged)
+    expect_identical(state$fits[[1]]$dataset, state$active)
+  })
+})
+
+test_that("editing makes a model custom and leaves earlier fits alone", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    session$setInputs(`model-fit` = 1)
+    finish(session, state)
+    before <- state$fits[[1]]$spec
+    id <- state$spec$rows[[2]]$id
+    session$setInputs(`model-edit` = list(row = id, field = "start", k = 1, value = "0.7"))
+    expect_identical(state$spec$rows[[2]]$start, 0.7)
+    expect_identical(state$spec$template, "custom")
+    expect_identical(state$fits[[1]]$spec, before)
+  })
+})
+
+test_that("table edits change the model", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    edit <- function(i, field, value, k = 1) {
+      session$setInputs(`model-edit` = list(row = state$spec$rows[[i]]$id, field = field, k = k, value = value, n = runif(1)))
+    }
+    edit(2, "fixed", TRUE)
+    expect_true(state$spec$rows[[2]]$fixed)
+    edit(2, "subterm", "linear_dose")
+    expect_null(state$spec$rows[[2]]$start)
+    expect_identical(sum(g$param_table(state$spec, state$datasets[[state$active]])$row == 2), 2L)
+    edit(2, "start", "3", k = 2)
+    expect_identical(state$spec$rows[[2]]$start[2], 3)
+    edit(2, "start", "abc", k = 2)
+    expect_identical(state$spec$rows[[2]]$start[2], 3)
+    edit(1, "covariate", "birth_cohort")
+    expect_true(state$spec$rows[[1]]$categorical)
+    edit(1, "ref", "1930s")
+    expect_identical(state$spec$rows[[1]]$ref, "1930s")
+    edit(1, "remove", TRUE)
+    expect_length(state$spec$rows, 1)
+    session$setInputs(`model-add` = 1)
+    expect_length(state$spec$rows, 2)
+  })
+})
+
+test_that("switching to a dataset without the dose keeps the row and flags it", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    other <- data.table::copy(state$datasets[[state$active]])[, dose := NULL]
+    state$datasets$other <- other
+    state$active <- "other"
+    session$flushReact()
+    expect_length(state$spec$rows, 2)
+    expect_true("no_file_column" %in% problems()$code)
+    session$setInputs(`model-fit` = 1)
+    expect_null(state$job)
+  })
+})
+
+test_that("missing values stop the fit until a choice is made", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    d <- data.table::copy(state$datasets[[state$active]])
+    d$dose[1:100] <- NA
+    state$datasets$gaps <- d
+    state$active <- "gaps"
+    session$flushReact()
+    expect_false(can_fit())
+    session$setInputs(`model-fit` = 1)
+    expect_null(state$job)
+    session$setInputs(`model-missing` = "drop")
+    expect_true(can_fit())
+  })
+})
+
+test_that("the fixed-parameter problem offers the two-term form", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    spec <- state$spec
+    spec$rows <- list(g$new_row(0, "plinear", "dose", fixed = TRUE, start = 0.5), g$new_row(0, "loglinear", "sex"))
+    state$spec <- spec
+    session$flushReact()
+    expect_false(can_fit())
+    session$setInputs(`model-two_term` = 1)
+    expect_true(can_fit())
+  })
+})
+
+test_that("bounds attach to their fit and cancelling clears the job", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    session$setInputs(`model-fit` = 1)
+    finish(session, state)
+    session$setInputs(`results-which` = "1", `results-bound_all` = 1)
+    finish(session, state)
+    expect_named(state$fits[[1]]$bounds, c("1", "2"))
+    session$setInputs(`model-fit` = 2)
+    session$setInputs(`model-cancel` = 1)
+    expect_null(state$job)
+    expect_length(state$fits, 1)
+  })
+})
+
+test_that("a constraint is added, and bounds are refused for that fit", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    keys <- g$param_table(state$spec, state$datasets[[state$active]])$key
+    session$setInputs(`model-con_a` = keys[1], `model-con_ca` = 1, `model-con_b` = keys[2], `model-con_cb` = -1, `model-con_v` = 0, `model-con_add` = 1)
+    expect_length(state$spec$constraints, 1)
+    session$setInputs(`model-fit` = 1)
+    finish(session, state)
+    session$setInputs(`results-which` = "1", `results-bound_all` = 1)
+    expect_null(state$job)
+  })
+})
+
+test_that("file loading reports errors and gives unique names", {
+  shiny::testServer(g$gui_server, {
+    dir <- withr::local_tempdir()
+    data.table::fwrite(sim_cohort(20), file.path(dir, "a.csv"))
+    session$setInputs(`data-pick` = file.path(dir, "a.csv"))
+    session$setInputs(`data-pick` = file.path(dir, "missing.csv"))
+    session$setInputs(`data-pick` = file.path(dir, "a.csv"))
+    expect_length(state$datasets, 2)
+    expect_identical(anyDuplicated(names(state$datasets)), 0L)
+    expect_identical(unname(state$sources[[1]]), file.path(dir, "a.csv"))
+  })
+})
+
+test_that("the launcher names missing packages and checks its input", {
+  local_mocked_bindings(gui_packages_missing = function() c("shiny", "bslib"), .package = "Colossus")
+  expect_error(Colossus::colossus_gui(), 'install.packages(c("shiny", "bslib"))', fixed = TRUE)
+  local_mocked_bindings(gui_packages_missing = function() character(), .package = "Colossus")
+  expect_error(Colossus::colossus_gui(1:3), "data frame")
+})
+
+test_that("opening a session restores the model and its data", {
+  file <- withr::local_tempfile(fileext = ".json")
+  spec <- cox_spec(g, "linear_err", "dose", "sex")
+  spec$cols <- list(entry = "entry_age", exit = "exit_age", event = "case", pyr = NULL, strata = "birth_cohort")
+  g$save_session(file, list(spec), c(cohort.csv = g$example_file(), gone.csv = "/nope/gone.csv"))
+  shiny::testServer(g$gui_server, {
+    session$setInputs(session_file = list(datapath = file))
+    expect_named(state$datasets, "cohort.csv")
+    expect_equal(state$spec$rows, spec$rows)
+    expect_identical(state$spec$cols$strata, "birth_cohort")
+    expect_true(can_fit())
+  })
+})
+
+test_that("outcome columns missing from a new dataset stay visible and block the fit", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    session$setInputs(`model-strata` = "birth_cohort")
+    state$datasets$other <- data.table::copy(state$datasets[[1]])[, c("entry_age", "birth_cohort") := NULL]
+    state$active <- "other"
+    session$flushReact()
+    html <- output$`model-outcome`$html
+    expect_match(html, "entry_age (not in data)", fixed = TRUE)
+    expect_match(html, "birth_cohort (not in data)", fixed = TRUE)
+    expect_false(can_fit())
+  })
+})
+
+test_that("a session reopens on the dataset it was saved with, once", {
+  dir <- withr::local_tempdir()
+  for (x in c("a.csv", "b.csv")) data.table::fwrite(sim_cohort(50), file.path(dir, x))
+  file <- file.path(dir, "s.json")
+  sources <- c(a.csv = file.path(dir, "a.csv"), b.csv = file.path(dir, "b.csv"))
+  g$save_session(file, list(cox_spec(g, "linear_err", "dose", "sex")), sources, active = "a.csv")
+  shiny::testServer(g$gui_server, {
+    session$setInputs(session_file = list(datapath = file, n = 1))
+    expect_identical(state$active, "a.csv")
+    session$setInputs(session_file = list(datapath = file, n = 2))
+    expect_named(state$datasets, c("a.csv", "b.csv"))
+    expect_identical(state$active, "a.csv")
+  })
+})
+
+test_that("a Poisson model built row by row gets an intercept, and IDs are not offered first", {
+  shiny::testServer(g$gui_server, {
+    session$setInputs(`data-example` = 1)
+    state$datasets$ids <- cbind(data.table::data.table(name = paste0("p", 1:5000)), state$datasets[[1]])
+    state$active <- "ids"
+    session$setInputs(`model-family` = "poisson", `model-pyr` = "person_years", `model-event` = "case", `model-add` = 1)
+    expect_identical(state$spec$rows[[1]]$covariate, "CONST")
+    expect_false("name" %in% g$covariates(state$spec))
+  })
+})
+
+test_that("rows added in any order are arranged", {
+  shiny::testServer(g$gui_server, {
+    example_err(session)
+    spec <- state$spec
+    spec$rows <- c(spec$rows, list(g$new_row(1, "loglinear", "sex")))
+    state$spec <- spec
+    session$flushReact()
+    expect_identical(vapply(state$spec$rows, function(r) r$subterm, ""), c("loglinear", "loglinear", "linear"))
+  })
+})
