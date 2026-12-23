@@ -29,7 +29,7 @@ by_hand <- function(d, mode, ages, dose) {
       n <- d$case * (py > 0)
     } else {
       py <- pmax(0, pmin(d$exit_age, hi[i]) - pmax(d$entry_age, lo[i]))
-      n <- d$case * (d$exit_age >= lo[i] & d$exit_age < hi[i])
+      n <- d$case * (d$exit_age > lo[i] & d$exit_age <= hi[i])
     }
     data.frame(age = i, band = findInterval(d$dose, dose), sex = d$sex, py = py, n = n, dose = d$dose * py)
   })
@@ -322,4 +322,29 @@ test_that("hovering a cell shows its rate and mean dose", {
   html <- as.character(g$pyears_grid(out$cells, g$grid_layout(out$names, py), out$cells, "cases", stats::setNames(out$names$mean, "dose")))
   cell <- d$entry_age >= 40 & d$entry_age < 50 & d$dose >= 1
   expect_match(html, paste0("40-50, 1\\+: ", sum(d$case[cell]), " cases?, [0-9,]+ person-years, [0-9.]+ per [0-9,]+ person-years, mean dose ", signif(mean(d$dose[cell]), 3)))
+})
+
+test_that("a case at a cut point stays with the time that led to it", {
+  one <- data.table::data.table(entry_age = c(35, 20), exit_age = c(40, 60), case = c(1, 0), dose = c(2, 0), sex = 0)
+  py <- g$new_pyears("case", "entry_age", "exit_age", mode = "split", time_cuts = c(40, 50), splits = list(g$band_split("dose", 1)))
+  out <- g$person_years(py, one)
+  expect_equal(out$left_out$cases, 0)
+  expect_identical(as.character(out$cells$age_band[out$cells$cases == 1]), "<40")
+  expect_equal(out$cells$person_years[out$cells$cases == 1], 5)
+  d <- annual()
+  whole <- g$person_years(settings("whole"), d)$cells
+  expect_equal(g$person_years(settings("split"), d)$cells, whole, tolerance = 1e-7)
+  d$entry_age <- as.integer(d$entry_age)
+  d$exit_age <- as.integer(d$exit_age)
+  expect_silent(out <- g$person_years(settings("split"), d)$cells)
+  expect_equal(out, whole, tolerance = 1e-7)
+})
+
+test_that("infinite values are refused", {
+  d <- annual()
+  for (x in c("dose", "exit_age", "case")) {
+    bad <- data.table::copy(d)
+    bad[[x]] <- replace(as.numeric(bad[[x]]), 1, Inf)
+    expect_true("infinite" %in% g$check_pyears(settings(), bad)$code, info = x)
+  }
 })

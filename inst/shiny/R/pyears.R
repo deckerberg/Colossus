@@ -74,6 +74,10 @@ check_pyears <- function(py, data) {
     if (!is.numeric(data[[x]])) add("block", "not_numeric", x, " must be a number, but it is stored as ", class(data[[x]])[1], ".")
   }
   if (nrow(found)) return(found)
+  for (x in unique(c(outcome, bands))) {
+    if (any(is.infinite(data[[x]]))) add("block", "infinite", x, " has infinite values.")
+  }
+  if (nrow(found)) return(found)
   if (any(data[[py$event]] < 0, na.rm = TRUE)) add("block", "event_negative", py$event, " has negative values.")
   if (!has_time(py) && length(py$splits) == 0) add("block", "no_splits", "Add at least one split.")
   for (s in py$splits) {
@@ -208,6 +212,8 @@ pyears_lines <- function(py, result) {
     band_text <- sub("^df\\$band <- cut\\(df\\$from", "cut(from", band_line("band", "from", py$time$cuts))
     lines <- c(
       lines,
+      # Event_Time_Gen() would put a case at a cut point in the next band, where the person has no time
+      paste0("df$stop <- df$stop - (df$stop %in% c(", paste(cuts, collapse = ", "), ")) * df$years * 1e-9"),
       paste0("ends <- c(min(floor(df$start), ", low, "), max(ceiling(df$stop), ", high, ") + 1)"),
       if (length(cols)) paste0("df[, cell := .GRP", by, "]") else "df$cell <- 1",
       paste0("cells <- unique(df[, .(", paste(c("cell", groups[seq_along(cols)]), collapse = ", "), ")])"),
