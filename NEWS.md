@@ -248,3 +248,4 @@
 # Colossus 1.6.5
 
 * Added `colossus_gui()`, a Shiny GUI for building and fitting Cox and Poisson models.
+* Added a person-years page to the GUI, for grouping data by age, dose and other columns before a Poisson fit.
