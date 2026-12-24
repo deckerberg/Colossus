@@ -4,8 +4,8 @@ skip_if_not_installed("bslib")
 g <- gui_env()
 
 finish <- function(session, state) {
-  end <- Sys.time() + 60
-  while (!is.null(shiny::isolate(state$job)) && Sys.time() < end) {
+  tries <- 0
+  while (!is.null(shiny::isolate(state$job)) && (tries <- tries + 1) < 1200) {
     Sys.sleep(0.1)
     session$elapse(400)
   }
@@ -258,7 +258,7 @@ test_that("a table goes to a finished Poisson fit", {
       finish(session, state)
       expect_length(state$fits, 1)
       script <- g$fit_script(state$fits[[1]], state$datasets)
-      expect_match(paste(script, collapse = "\n"), if (button == "pyears-grouped") "age_band = band" else "df$age_band <- cut", fixed = TRUE)
+      expect_match(paste(script, collapse = "\n"), if (button == "pyears-grouped") "names(df) <- c(\"age_band\"" else "df$age_band <- cut", fixed = TRUE)
     })
   }
 })
@@ -357,6 +357,20 @@ test_that("a large file waits for the button, and an outdated table can't be use
     session$setInputs(`pyears-grouped` = 1)
     expect_length(state$datasets, 1)
     session$setInputs(`pyears-update` = 2, `pyears-grouped` = 2)
+    expect_length(state$datasets, 2)
+  })
+})
+
+test_that("a bad age cut doesn't block a table made from a person-years column", {
+  shiny::testServer(g$gui_server, {
+    pyears_ready(session)
+    session$setInputs(`pyears-cuts0` = "60, 40")
+    session$setInputs(`pyears-basis` = "pyr")
+    session$elapse(600)
+    session$setInputs(`pyears-pyr` = "person_years")
+    session$elapse(600)
+    expect_no_match(output$`pyears-grid`$html, "is-old", fixed = TRUE)
+    session$setInputs(`pyears-grouped` = 1)
     expect_length(state$datasets, 2)
   })
 })

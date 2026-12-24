@@ -1,13 +1,14 @@
 MAX_BANDS <- 50
 
 # Settings for a person-years table. Time comes from entry and exit columns, or from one person-years column.
+as_cuts <- function(x) if (length(x)) as.numeric(x)
 new_pyears <- function(event = NULL, entry = NULL, exit = NULL, pyr = NULL, mode = "whole", time_cuts = NULL, splits = list()) {
   list(
     event = event, entry = entry, exit = exit, pyr = pyr, mode = mode,
-    time = list(cuts = time_cuts), splits = splits
+    time = list(cuts = as_cuts(time_cuts)), splits = splits
   )
 }
-band_split <- function(col, cuts, zero = FALSE) list(col = col, values = FALSE, cuts = cuts, zero = zero)
+band_split <- function(col, cuts, zero = FALSE) list(col = col, values = FALSE, cuts = as_cuts(cuts), zero = zero)
 value_split <- function(col) list(col = col, values = TRUE, cuts = NULL, zero = FALSE)
 
 pyears_columns <- function(py) {
@@ -31,7 +32,7 @@ suggest_time <- function(entry, exit) {
   if (!is.finite(low) || !is.finite(high) || high <= low) return(NULL)
   cuts <- if (high - low > 20 && high - low <= 75) seq(5 * ceiling(low / 5), high, 5) else pretty(c(low, high), 8)
   cuts <- cuts[cuts > low & cuts < high]
-  if (length(cuts)) cuts
+  as_cuts(cuts)
 }
 
 suggest_split <- function(col, data, event) {
@@ -79,6 +80,9 @@ check_pyears <- function(py, data) {
   }
   if (nrow(found)) return(found)
   if (any(data[[py$event]] < 0, na.rm = TRUE)) add("block", "event_negative", py$event, " has negative values.")
+  if (any(data[[py$event]] > 1, na.rm = TRUE)) {
+    add("warn", "event_counts", py$event, " has values above 1. They are added up as numbers of cases.")
+  }
   if (!has_time(py) && length(py$splits) == 0) add("block", "no_splits", "Add at least one split.")
   for (s in py$splits) {
     n <- if (s$values) data.table::uniqueN(data[[s$col]], na.rm = TRUE) else length(s$cuts)
@@ -86,9 +90,9 @@ check_pyears <- function(py, data) {
     if (n > MAX_BANDS) add("block", "too_many_levels", s$col, " has ", format(n, big.mark = ","), " groups. Use ", MAX_BANDS, " or fewer.")
   }
   if (length(py$time$cuts) > MAX_BANDS) add("block", "too_many_levels", "Use ", MAX_BANDS, " or fewer time bands.")
-  if (nrow(found)) return(found)
+  if (any(found$level == "block")) return(found)
   if (!any(usable_rows(py, data))) add("block", "no_rows", "No rows have all of these values and time at risk.")
-  if (nrow(found) || !has_time(py)) return(found)
+  if (any(found$level == "block") || !has_time(py)) return(found)
 
   size <- record_length(py, data)
   if (py$mode == "whole" && stats::quantile(size, 0.9) > 1.1) {
@@ -125,7 +129,6 @@ finish_pyears <- function(py, data) {
   py
 }
 
-quote_name <- function(x) paste(deparse(as.name(x), backtick = TRUE), collapse = "")
 df_col <- function(x) if (make.names(x) == x) paste0("df$", x) else paste0("df[[", r_value(x), "]]")
 
 band_line <- function(target, col, cuts, zero = FALSE) {
@@ -183,7 +186,9 @@ pyears_lines <- function(py, result) {
       blanks,
       if (length(py$pyr) == 0 && !isTRUE(py$pyr_ready)) paste0(df_col(out$pyr), " <- ", df_col(py$exit), " - ", df_col(py$entry)),
       if (has_time(py)) band_line(out$time, py$entry, py$time$cuts),
-      unlist(lapply(which(!values), function(i) band_line(out$split[i], cols[i], py$splits[[i]]$cuts, py$splits[[i]]$zero)))
+      unlist(lapply(which(!values), function(i) band_line(out$split[i], cols[i], py$splits[[i]]$cuts, py$splits[[i]]$zero))),
+      paste0("keep <- which(is.na(", df_col(out$pyr), ") | ", df_col(out$pyr), " > 0)"),
+      "df <- df[keep]"
     ))
   }
 
@@ -201,8 +206,14 @@ pyears_lines <- function(py, result) {
       band_line(groups[i], number[i], py$splits[[i]]$cuts, py$splits[[i]]$zero)
     }))
   )
-  sorted <- paste0("df <- df[order(", paste(vapply(c(out$time, out$split), quote_name, ""), collapse = ", "), ")]")
-  pair <- function(new, old) if (length(new)) paste(vapply(new, quote_name, ""), "=", old)
+  # Work under plain names and rename at the end, so a column's own name can't get in the way
+  keys <- c(if (has_time(py)) "band", groups[seq_along(cols)])
+  mean_of <- paste0("mean", which(!values))[seq_len(sum(!values))]
+  finish <- c(
+    paste0("df <- df[order(", paste(keys, collapse = ", "), ")]"),
+    paste0("names(df) <- ", r_value(c(out$time, out$split, "cases", "person_years", out$mean, out$time_mean)))
+  )
+  pair <- function(new, old) if (length(new)) paste(new, "=", old)
   if (py$mode == "split") {
     cuts <- vapply(py$time$cuts, r_value, "")
     low <- r_value(py$time$cuts[1] - 1)
@@ -225,23 +236,22 @@ pyears_lines <- function(py, result) {
       paste0("from <- c(ends[1], ", paste(cuts, collapse = ", "), ")[as.integer(df$band)]"),
       "cells <- cells[match(as.character(df$place), as.character(cells$cell))]",
       paste0("df <- data.table(", paste(c(
-        pair(out$time, band_text), pair(out$split, paste0("cells$", groups[seq_along(cols)])[seq_along(cols)]),
+        pair("band", band_text), pair(groups[seq_along(cols)], paste0("cells$", groups[seq_along(cols)])),
         "cases = df$event", "person_years = df$PYR",
-        pair(out$mean, paste0("df$mean_", number[!values])[seq_len(sum(!values))]), pair(out$time_mean, "df$mean_when")
+        pair(mean_of, paste0("df$mean_", number[!values])), pair("mean_time", "df$mean_when")
       ), collapse = ", "), ")")
     )
-    return(c(lines, sorted))
+    return(c(lines, finish))
   }
-  by <- c(if (has_time(py)) pair(out$time, "band"), pair(out$split, groups[seq_along(cols)]))
   c(
     lines,
     if (has_time(py)) band_line("band", "start", py$time$cuts),
     paste0("df <- df[, .(", paste(c(
       "cases = sum(event)", "person_years = sum(years)",
-      pair(out$mean, paste0("weighted.mean(", number[!values], ", years)")[seq_len(sum(!values))]),
-      if (has_time(py)) pair(out$time_mean, "weighted.mean((start + stop) / 2, years)")
-    ), collapse = ", "), "), by = .(", paste(by, collapse = ", "), ")]"),
-    sorted
+      pair(mean_of, paste0("weighted.mean(", number[!values], ", years)")),
+      if (has_time(py)) pair("mean_time", "weighted.mean((start + stop) / 2, years)")
+    ), collapse = ", "), "), by = .(", paste(keys, collapse = ", "), ")]"),
+    finish
   )
 }
 

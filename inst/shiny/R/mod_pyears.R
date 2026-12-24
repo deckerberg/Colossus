@@ -33,6 +33,8 @@ guess_pyears <- function(spec, data) {
     event = pick(spec$cols$event, "^(case|cases|event|events|status)$"),
     entry = pick(spec$cols$entry, "^(entry|start)"), exit = pick(spec$cols$exit, "^(exit|stop|end)")
   )
+  # A status column may hold causes rather than cases
+  if (identical(tolower(py$event), "status") && any(data[[py$event]] > 1, na.rm = TRUE)) py["event"] <- list(NULL)
   if (length(py$entry) == 0 || length(py$exit) == 0) {
     pyr <- pick(spec$cols$pyr, "^(pyr|py|person_?years)$")
     if (length(pyr)) {
@@ -200,7 +202,7 @@ pyears_server <- function(id, state) {
         slot <- x
         cuts <- shiny::debounce(shiny::reactive(input[[paste0("cuts", slot)]]), 500)
         shiny::observeEvent(cuts(), {
-          if (slot > 0 && !slot %in% slots()) return()
+          if (if (slot > 0) !slot %in% slots() else length(py()$entry) == 0) return()
           text <- trimws(cuts())
           value <- if (nzchar(text)) parse_cuts(text)
           wrong <- is.null(value) && (nzchar(text) || slot > 0)
@@ -363,6 +365,12 @@ pyears_server <- function(id, state) {
       shiny::p(class = "account", account_text(shown()))
     })
 
+    kept_records <- shiny::reactive({
+      now <- shown()$py
+      time <- if (length(now$pyr)) data()[[now$pyr]] else data()[[now$exit]] - data()[[now$entry]]
+      sum(is.na(time) | time > 0)
+    })
+
     # Hand the data to the Model page
     output$use <- shiny::renderUI({
       if (is.null(shown())) return()
@@ -376,7 +384,7 @@ pyears_server <- function(id, state) {
         ),
         shiny::div(
           off(shiny::actionButton(ns("bands"), "Add groups to my records", class = "btn-outline-primary"), !usable() || split),
-          shiny::p(class = "text-muted small", if (split) "Only when records stay whole" else paste("Keeps all", format(nrow(data()), big.mark = ","), "rows"))
+          shiny::p(class = "text-muted small", if (split) "Only when records stay whole" else paste("Keeps", format(kept_records(), big.mark = ","), "of", format(nrow(data()), big.mark = ","), "rows"))
         )
       )
     })

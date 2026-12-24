@@ -63,9 +63,9 @@ pois_ll <- function(data, rate) {
   sum(data$ev * log(rate * data$t1) - rate * data$t1)
 }
 
-run_job <- function(job, limit = 120) {
+run_job <- function(job, limit = 2400) {
   g <- get("g", envir = parent.frame())
-  end <- Sys.time() + limit
-  while (g$job_status(job) == "running" && Sys.time() < end) Sys.sleep(0.05)
+  tries <- 0
+  while (g$job_status(job) == "running" && (tries <- tries + 1) < limit) Sys.sleep(0.05)
   g$job_result(job)
 }

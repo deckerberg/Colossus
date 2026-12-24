@@ -348,3 +348,51 @@ test_that("infinite values are refused", {
     expect_true("infinite" %in% g$check_pyears(settings(), bad)$code, info = x)
   }
 })
+
+test_that("split columns can have any name the calculation uses itself", {
+  d <- annual()
+  d$grp <- 1 + d$id %% 2
+  py <- function(col, mode) g$new_pyears("case", "entry_age", "exit_age", mode = mode, time_cuts = c(30, 40), splits = list(g$value_split(col), g$band_split("dose", 0.5)))
+  for (mode in c("whole", "split")) {
+    right <- as.list(g$person_years(py("grp", mode), d)$cells)
+    for (name in c("event", "start", "stop", "years", "x1", "x2", "group1", "band", "cell", "cells", "from", "ends", "when", "PYR", ".N", ".SD", "data.table", "keep")) {
+      other <- data.table::copy(d)
+      data.table::setnames(other, "grp", name)
+      out <- g$person_years(py(name, mode), other)
+      expect_equal(unname(as.list(out$cells)), unname(right), info = paste(name, mode))
+      expect_equal(out$left_out$cases, 0)
+    }
+  }
+})
+
+test_that("time cuts work on a calendar scale", {
+  d <- annual()
+  d$entry_age <- d$entry_age + 1900
+  d$exit_age <- d$exit_age + 1900
+  cuts <- g$suggest_time(1900, 2000)
+  expect_type(cuts, "double")
+  out <- g$person_years(g$new_pyears("case", "entry_age", "exit_age", mode = "split", time_cuts = c(1930L, 1940L)), d)
+  expect_equal(sum(out$cells$cases), sum(d$case))
+  expect_type(g$band_split("sex", 1L)$cuts, "double")
+})
+
+test_that("banded records leave out rows without time at risk", {
+  d <- annual()
+  d$exit_age[1:3] <- d$entry_age[1:3]
+  d$exit_age[4] <- NA
+  names(d)[names(d) == "sex"] <- "df"
+  out <- g$banded_data(settings(sex = FALSE), d)
+  expect_identical(nrow(out), nrow(d) - 3L)
+  expect_true(all(out$person_years > 0 | is.na(out$person_years)))
+})
+
+test_that("values above 1 in the event column are pointed out", {
+  d <- annual()
+  d$status <- d$id %% 4
+  py <- g$new_pyears("status", "entry_age", "exit_age", time_cuts = 40)
+  found <- g$check_pyears(py, d)
+  expect_identical(found$level[found$code == "event_counts"], "warn")
+  expect_null(g$guess_pyears(g$new_spec("cox"), d[, !"case"])$event)
+  d$status <- d$case
+  expect_identical(g$guess_pyears(g$new_spec("cox"), d[, !"case"])$event, "status")
+})

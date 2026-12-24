@@ -7,9 +7,9 @@ run <- function(spec, data) {
   wait(job)
   g$job_result(job)
 }
-wait <- function(job, limit = 120) {
-  end <- Sys.time() + limit
-  while (g$job_status(job) == "running" && Sys.time() < end) Sys.sleep(0.05)
+wait <- function(job, limit = 2400) {
+  tries <- 0
+  while (g$job_status(job) == "running" && (tries <- tries + 1) < limit) Sys.sleep(0.05)
   g$job_status(job)
 }
 hand <- function(risk, start, data = big, ll = cox_ll) {
