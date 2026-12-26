@@ -3591,8 +3591,7 @@ LikelihoodBound.coxres <- function(x, df, curve_control = list(), control = list
   model_control <- object$modelcontrol
   #
   if (model_control[["constraint"]]) {
-    cons_mat <- res$constraint_matrix
-    cons_vec <- res$constraint_vector
+    stop("Error: Likelihood bounds are not available for models with linear constraints.")
   }
   #
   model_control["log_bound"] <- TRUE
@@ -3779,8 +3778,7 @@ LikelihoodBound.poisres <- function(x, df, curve_control = list(), control = lis
   model_control <- object$modelcontrol
   #
   if (model_control[["constraint"]]) {
-    cons_mat <- res$constraint_matrix
-    cons_vec <- res$constraint_vector
+    stop("Error: Likelihood bounds are not available for models with linear constraints.")
   }
   #
   model_control["log_bound"] <- TRUE
@@ -3958,8 +3956,7 @@ LikelihoodBound.logitres <- function(x, df, curve_control = list(), control = li
   model_control <- object$modelcontrol
   #
   if (model_control[["constraint"]]) {
-    cons_mat <- res$constraint_matrix
-    cons_vec <- res$constraint_vector
+    stop("Error: Likelihood bounds are not available for models with linear constraints.")
   }
   #
   model_control["log_bound"] <- TRUE

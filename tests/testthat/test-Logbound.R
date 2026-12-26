@@ -421,3 +421,23 @@ test_that("Curve search, gradient", {
   cox_e <- LikelihoodBound(coxres, df, bisect = TRUE)
   expect_equal(cox_e$Parameter_Limits, c(-1.9929329, -0.9934211), tolerance = 1e-4)
 })
+
+test_that("Likelihood bounds are refused for models with linear constraints", {
+  df <- data.frame(
+    t0 = 0,
+    t1 = rep(1:20, times = 10),
+    event = rep(c(1, 0, 0, 1, 0), times = 40),
+    trials = 1,
+    z = rep(c(0, 1, 1), length.out = 200),
+    w = rep(c(0, 0.2, 0.5, 1, 1.5, 2, 0.1), length.out = 200)
+  )
+  control <- list("ncores" = 1, "maxiter" = 1)
+  cons_mat <- matrix(c(1, -1), nrow = 1)
+
+  coxres <- CoxRun(Cox(t0, t1, event) ~ loglinear(z, w, 0), df, control = control, cons_mat = cons_mat, cons_vec = 0)
+  poisres <- PoisRun(Pois(t1, event) ~ loglinear(z, w, 0), df, control = control, cons_mat = cons_mat, cons_vec = 0)
+  logitres <- LogisticRun(logit(trials, event) ~ loglinear(z, w, 0), df, control = control, cons_mat = cons_mat, cons_vec = 0)
+  expect_error(LikelihoodBound(coxres, df), "not available for models with linear constraints")
+  expect_error(LikelihoodBound(poisres, df), "not available for models with linear constraints")
+  expect_error(LikelihoodBound(logitres, df), "not available for models with linear constraints")
+})
