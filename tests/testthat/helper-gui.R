@@ -60,7 +60,10 @@ cox_ll <- function(data, risk) {
 }
 pois_ll <- function(data, rate) {
   if (any(rate <= 0)) return(-1e10)
-  sum(data$ev * log(rate * data$t1) - rate * data$t1)
+  # Colossus uses Ramanujan's approximation for log(ev!)
+  log_factorial <- log(8 * data$ev^3 + 4 * data$ev^2 + data$ev + 0.967546 / 30) / 6 + log(pi) / 2 +
+    ifelse(data$ev > 0, data$ev * (log(data$ev) - 1), 0)
+  sum(data$ev * log(rate * data$t1) - rate * data$t1 - log_factorial)
 }
 
 run_job <- function(job, limit = 2400) {

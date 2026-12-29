@@ -66,7 +66,7 @@ results_server <- function(id, state) {
         if (!s$converged) shiny::div(class = "problems", shiny::div(class = "block", "This fit did not converge, so the estimates below are not reliable. Try other starting values or more iterations.")),
         shiny::div(
           class = "facts",
-          fact("\u22122 log-likelihood", fixed3(s$m2ll)), fact(if (f$spec$family == "cox") "AIC" else "AIC (deviance + 2k)", fixed3(s$aic)),
+          fact("\u22122 log-likelihood", fixed3(s$m2ll)), fact("AIC", fixed3(s$aic)),
           if (!is.null(s$deviance)) fact("Deviance", fixed3(s$deviance)),
           fact(if (f$spec$family == "cox") "Events" else "Cases", format(s$events, big.mark = ",")),
           fact("Rows used", format(s$rows_used, big.mark = ",")), fact("Rows dropped", format(s$rows_dropped, big.mark = ","))

@@ -247,5 +247,10 @@
 
 # Colossus 1.6.5
 
+* Poisson log-likelihood has been updated to not be off by a constant dependent on dataset. Previous version omitted the constant sum of log factorial of event count. It has now been approximated using Ramanujan's approximation. Does not impact previous results, deviance is unchanged. The approximation has been tuned to improve accuracy in zero event intervals.
+* AIC and BIC for Poisson models now based on Log-Likelihood instead of deviance. AIC will no longer match 32-bit Epicure, which uses deviance.
+* Fixed Cox and case-control log-likelihood errors when using multiple cores on Clang compiler.
+* Fixed bug in fixed parameter order changing the convergence status.
+* Fixed second derivatives when a dose subterm is listed before a log-linear subterm in the same term.
 * Added `colossus_gui()`, a Shiny GUI for building and fitting Cox and Poisson models.
 * Added a person-years page to the GUI, for grouping data by age, dose and other columns before a Poisson fit.
